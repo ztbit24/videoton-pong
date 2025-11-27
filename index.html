@@ -2,154 +2,186 @@
 <html lang="hu">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Videoton Pong Klón – Hangos Javítás</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Videoton Pong – Zöld Káosz 2025</title>
+    <link rel="icon" href="icon.png"> <!-- ha feltöltesz egy 512x512 ikont, itt lesz -->
     <style>
-        body { margin: 0; background: #000; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: monospace; color: #0f0; overflow: hidden; }
-        canvas { border: 2px solid #0f0; background: #001100; image-rendering: pixelated; }
-        #info { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); text-align: center; z-index: 10; }
-        #start { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,17,0,0.9); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 20; cursor: pointer; }
-        #start h1 { font-size: 2em; margin: 0; }
-        #start p { font-size: 1.2em; }
+        body, html { 
+            margin: 0; padding: 0; background: #000; height: 100%; overflow: hidden;
+            touch-action: manipulation; font-family: monospace; color: #0f0;
+        }
+        canvas { 
+            display: block; background: #001100; image-rendering: pixelated;
+            touch-action: none; border: 2px solid #0f0;
+        }
+        #start {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,17,0,0.95); display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 20; cursor: pointer;
+            text-align: center;
+        }
+        #start h1 { font-size: 2.5em; margin: 0.2em; }
+        #start p { font-size: 1.3em; }
+        #info {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            text-align: center; z-index: 10; font-size: 1.4em;
+        }
     </style>
 </head>
 <body>
     <div id="start">
-        <h1>Kattints ide a hangért!</h1>
-        <p>(Böngészőfasznak kell ez a szar)</p>
+        <h1>VIDEOTON PONG 2025</h1>
+        <p>Kattints / érints a hangért<br>Bal: W/S vagy bal oldal<br>Jobb: ↑↓ vagy jobb oldal</p>
     </div>
-    <canvas id="game" width="800" height="600"></canvas>
+
+    <canvas id="game"></canvas>
+
     <div id="info">
         <div id="score">0 : 0</div>
-        <div>BAL: W/S | JOBB: ↑↓ | ESC: Kilépés</div>
     </div>
+
     <script>
         const canvas = document.getElementById('game');
         const ctx = canvas.getContext('2d');
-        ctx.imageSmoothingEnabled = false;
+        
+        // Teljes képernyőre igazítás
+        function resize() {
+            canvas.width = window.innerWidth * 0.95;
+            canvas.height = window.innerHeight * 0.9;
+        }
+        window.addEventListener('resize', resize);
+        resize();
 
-        let gameRunning = false;
-
-        // AudioContext
         let audioCtx;
         function initAudio() {
             audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         }
-        function beep(freq = 440, duration = 0.1) {
+        function beep(freq = 440, dur = 0.1) {
             if (!audioCtx) return;
-            const oscillator = audioCtx.createOscillator();
-            const gainNode = audioCtx.createGain();
-            oscillator.connect(gainNode);
-            gainNode.connect(audioCtx.destination);
-            oscillator.frequency.value = freq;
-            oscillator.type = 'square';
-            gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
-            oscillator.start(audioCtx.currentTime);
-            oscillator.stop(audioCtx.currentTime + duration);
+            const o = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            o.connect(g); g.connect(audioCtx.destination);
+            o.type = 'square';
+            o.frequency.value = freq;
+            g.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + dur);
+            o.start(); o.stop(audioCtx.currentTime + dur);
         }
 
-        // Játék állapot
-        const paddleWidth = 10, paddleHeight = 80, ballSize = 8;
-        let leftPaddle = { y: 260, dy: 0 };
-        let rightPaddle = { y: 260, dy: 0 };
-        let ball = { x: 400, y: 300, dx: 4, dy: 3 };
+        const paddleWidth = 12, paddleHeight = 90, ballSize = 10;
+        let leftPaddle  = { y: canvas.height/2 - paddleHeight/2 };
+        let rightPaddle = { y: canvas.height/2 - paddleHeight/2 };
+        let ball = { x: canvas.width/2, y: canvas.height/2, dx: 5, dy: 4 };
         let scoreLeft = 0, scoreRight = 0;
-        const paddleSpeed = 6;
+        const baseSpeed = 5;
 
-        // Billentyűk
         const keys = {};
-        window.addEventListener('keydown', e => {
-            keys[e.code] = true;
-            if (e.code === 'Escape') location.reload();
-        });
-        window.addEventListener('keyup', e => keys[e.code] = false);
+        window.addEventListener('keydown', e => keys[e.code] = true);
+        window.addEventListener('keyup',   e => keys[e.code] = false);
 
-        // Start kattintás
+        // MOBIL TOUCH
+        canvas.addEventListener('touchstart', handleTouch, {passive: false});
+        canvas.addEventListener('touchmove',  handleTouch, {passive: false});
+        function handleTouch(e) {
+            e.preventDefault();
+            for (let t of e.touches) {
+                const rect = canvas.getBoundingClientRect();
+                const x = t.clientX - rect.left;
+                const y = t.clientY - rect.top;
+                if (x < canvas.width / 2) {
+                    leftPaddle.y = y - paddleHeight/2;
+                } else {
+                    rightPaddle.y = y - paddleHeight/2;
+                }
+            }
+        }
+
         document.getElementById('start').addEventListener('click', () => {
             document.getElementById('start').style.display = 'none';
             initAudio();
-            gameRunning = true;
-            loop();
+            requestAnimationFrame(loop);
         });
 
+        function clampPaddles() {
+            leftPaddle.y  = Math.max(0, Math.min(canvas.height - paddleHeight, leftPaddle.y));
+            rightPaddle.y = Math.max(0, Math.min(canvas.height - paddleHeight, rightPaddle.y));
+        }
+
         function update() {
-            // Paddle mozgás
-            leftPaddle.dy = 0;
-            if (keys['KeyW'] && leftPaddle.y > 0) leftPaddle.dy = -paddleSpeed;
-            if (keys['KeyS'] && leftPaddle.y < canvas.height - paddleHeight) leftPaddle.dy = paddleSpeed;
-            rightPaddle.dy = 0;
-            if (keys['ArrowUp'] && rightPaddle.y > 0) rightPaddle.dy = -paddleSpeed;
-            if (keys['ArrowDown'] && rightPaddle.y < canvas.height - paddleHeight) rightPaddle.dy = paddleSpeed;
+            // Billentyűzet
+            if (keys['KeyW']) leftPaddle.y -= 8;
+            if (keys['KeyS']) leftPaddle.y += 8;
+            if (keys['ArrowUp'])   rightPaddle.y -= 8;
+            if (keys['ArrowDown']) rightPaddle.y += 8;
 
-            leftPaddle.y += leftPaddle.dy;
-            rightPaddle.y += rightPaddle.dy;
+            clampPaddles();
 
-            // Labda mozgás
+            // Labda
             ball.x += ball.dx;
             ball.y += ball.dy;
 
             // Falak
             if (ball.y <= 0 || ball.y >= canvas.height - ballSize) {
                 ball.dy *= -1;
-                beep(300 + Math.random() * 200);
+                beep(300 + Math.random()*200, 0.08);
             }
 
-            // Paddle ütközés
-            if (ball.x <= 20 + paddleWidth && ball.y + ballSize >= leftPaddle.y && ball.y <= leftPaddle.y + paddleHeight) {
-                ball.dx *= -1.05;
-                ball.dy += (ball.y - (leftPaddle.y + paddleHeight / 2)) * 0.2;
-                beep(600 + Math.random() * 400);
+            // Paddle találat
+            if (ball.x <= 30 + paddleWidth && 
+                ball.y + ballSize >= leftPaddle.y && 
+                ball.y <= leftPaddle.y + paddleHeight && ball.dx < 0) {
+                ball.dx = -ball.dx * 1.07;
+                ball.dy += (ball.y - (leftPaddle.y + paddleHeight/2)) * 0.3;
+                beep(700 + Math.random()*500, 0.1);
             }
-            if (ball.x >= canvas.width - 20 - paddleWidth - ballSize && ball.y + ballSize >= rightPaddle.y && ball.y <= rightPaddle.y + paddleHeight) {
-                ball.dx *= -1.05;
-                ball.dy += (ball.y - (rightPaddle.y + paddleHeight / 2)) * 0.2;
-                beep(600 + Math.random() * 400);
+            if (ball.x >= canvas.width - 30 - paddleWidth - ballSize && 
+                ball.y + ballSize >= rightPaddle.y && 
+                ball.y <= rightPaddle.y + paddleHeight && ball.dx > 0) {
+                ball.dx = -ball.dx * 1.07;
+                ball.dy += (ball.y - (rightPaddle.y + paddleHeight/2)) * 0.3;
+                beep(700 + Math.random()*500, 0.1);
             }
 
             // Pontok
-            if (ball.x < 0) {
-                scoreRight++;
-                resetBall();
-                beep(200, 0.3);
-            }
-            if (ball.x > canvas.width) {
-                scoreLeft++;
-                resetBall();
-                beep(200, 0.3);
+            if (ball.x < 0) { scoreRight++; resetBall(-baseSpeed); beep(180, 0.4); }
+            if (ball.x > canvas.width) { scoreLeft++; resetBall(baseSpeed); beep(180, 0.4); }
+
+            // Easter egg
+            if (scoreLeft >= 20 || scoreRight >= 20) {
+                alert("Kádár elvtárs büszke rád, te állat.");
+                scoreLeft = scoreRight = 0;
             }
         }
 
-        function resetBall() {
-            ball.x = 400;
-            ball.y = 300;
-            ball.dx = (Math.random() > 0.5 ? 4 : -4);
-            ball.dy = (Math.random() - 0.5) * 6;
+        function resetBall(dir) {
+            ball.x = canvas.width/2;
+            ball.y = canvas.height/2;
+            const speed = baseSpeed + Math.abs(ball.dx) * 0.15;
+            ball.dx = dir > 0 ? speed : -speed;
+            ball.dy = (Math.random() - 0.5) * 9;
         }
 
         function draw() {
             ctx.fillStyle = '#001100';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-
             ctx.fillStyle = '#0f0';
 
             // Középső vonal
-            for (let i = 0; i < canvas.height; i += 40) {
-                ctx.fillRect(395, i, 10, 20);
+            for (let i = 0; i < canvas.height; i += 35) {
+                ctx.fillRect(canvas.width/2 - 5, i, 10, 20);
             }
 
-            // Paddle-ek
-            ctx.fillRect(10, leftPaddle.y, paddleWidth, paddleHeight);
-            ctx.fillRect(canvas.width - 20, rightPaddle.y, paddleWidth, paddleHeight);
-
-            // Labda
+            // Paddle-ek és labda
+            ctx.fillRect(20, leftPaddle.y, paddleWidth, paddleHeight);
+            ctx.fillRect(canvas.width - 20 - paddleWidth, rightPaddle.y, paddleWidth, paddleHeight);
             ctx.fillRect(ball.x, ball.y, ballSize, ballSize);
 
             document.getElementById('score').textContent = `${scoreLeft} : ${scoreRight}`;
         }
 
         function loop() {
-            if (!gameRunning) return;
             update();
             draw();
             requestAnimationFrame(loop);
